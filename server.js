@@ -6,11 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { emptyState, validateOp, applyOp, MAX_OPS_PER_BATCH } from './public/js/ops.js';
 import { loadVapidKeys, validateSubscription, sendPush } from './lib/push.js';
 import { reminderDue, reminderPayload, isValidTimeZone, REMINDER_TAG } from './lib/reminders.js';
+import { createLogger } from './lib/log.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data'));
 const USERS_DIR = path.join(DATA_DIR, 'users');
+const LOG_DIR = path.resolve(process.env.LOG_DIR || path.join(ROOT, 'logs'));
+const log = createLogger(LOG_DIR);
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
@@ -103,7 +106,7 @@ async function indexPushSubscriptions() {
       for (const sub of user?.push || []) endpointOwners.set(sub.endpoint, hash);
       if (user?.push?.length) pushUsers.add(hash);
     } catch (err) {
-      console.error(`Skipping unreadable user file ${name}: ${err.message}`);
+      log.error(`Skipping unreadable user file ${name}: ${err.message}`);
     }
   }
 }
@@ -121,10 +124,10 @@ async function deliver(hash, sub, payload, options) {
   try {
     const result = await sendPush(sub, payload, { vapid, subject: VAPID_SUBJECT, ...options });
     if (result.gone) await removeSubscription(hash, sub.endpoint);
-    else if (!result.ok) console.warn(`Push to ${new URL(sub.endpoint).host} failed: ${result.status} ${result.detail}`);
+    else if (!result.ok) log.warn(`Push to ${new URL(sub.endpoint).host} failed: ${result.status} ${result.detail}`);
     return result;
   } catch (err) {
-    console.warn(`Push to ${new URL(sub.endpoint).host} failed: ${err.message}`);
+    log.warn(`Push to ${new URL(sub.endpoint).host} failed: ${err.message}`);
     return { ok: false, status: 0, gone: false, detail: err.message };
   }
 }
@@ -153,11 +156,11 @@ async function runReminders() {
         const ttl = due.followUp ? 4 * 60 : 60 * 60;
         deliveries.push(deliver(hash, sub, reminderPayload(due), { ttl, topic: REMINDER_TAG }));
       }
-      if (changed) saveUser(hash, user).catch((err) => console.error(err));
+      if (changed) saveUser(hash, user).catch((err) => log.error(err));
     }
     await Promise.allSettled(deliveries);
   } catch (err) {
-    console.error('Reminder run failed:', err);
+    log.error('Reminder run failed:', err);
   } finally {
     remindersRunning = false;
   }
@@ -416,13 +419,13 @@ const SECURITY_HEADERS = {
     "base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 };
 
-// One line per request: time, client IP, method, path, status, duration.
+// One line per request: client IP, method, path, status, duration (the logger adds the time).
 // Never logs headers or bodies, so tokens stay out of the log.
 function logRequest(req, res, startedAt) {
   const ms = Number(process.hrtime.bigint() - startedAt) / 1e6;
   const ip = clientIp(req).replace(/^::ffff:/, '');
   const status = res.writableFinished ? res.statusCode : `${res.statusCode} (aborted)`;
-  console.log(`${new Date().toISOString()} ${ip} ${req.method} ${req.url} ${status} ${ms.toFixed(1)}ms`);
+  log.info(`${ip} ${req.method} ${req.url} ${status} ${ms.toFixed(1)}ms`);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -435,7 +438,7 @@ const server = http.createServer(async (req, res) => {
     else await serveStatic(req, res, pathname);
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500;
-    if (status === 500) console.error(err);
+    if (status === 500) log.error(err);
     if (res.headersSent) return res.end();
     sendJson(res, status, { error: status === 500 ? 'Server error' : err.message });
   }
@@ -448,5 +451,14 @@ setInterval(runReminders, REMINDER_CHECK_MS);
 runReminders();
 
 server.listen(PORT, HOST, () => {
-  console.log(`Daily Tasks running at http://localhost:${PORT} (data in ${DATA_DIR})`);
+  log.info(`Daily Tasks running at http://localhost:${PORT} (data in ${DATA_DIR}, logs in ${LOG_DIR})`);
 });
+
+// Flush the log file before exiting on Ctrl+C or a service stop.
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, async () => {
+    log.info(`Received ${signal}, shutting down`);
+    await log.close();
+    process.exit(0);
+  });
+}

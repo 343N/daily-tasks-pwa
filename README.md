@@ -83,6 +83,17 @@ the browsers' push services (Google, Mozilla, Apple, Microsoft).
 written atomically (temp file and rename). Back up the `data/` directory to
 back up everyone's data.
 
+**Logs.** Every HTTP request (client IP, method, path, status, duration),
+along with warnings, errors and startup messages, goes to the console and to
+`logs/YYYY-MM-DD.log`. The file is named after the server's local date when
+the line is written, so a new file starts each day. Headers and bodies are
+never logged, so tokens stay out of the logs. Old files are not deleted
+automatically.
+
+```
+2026-12-09T18:14:41.204+11:00 INFO 127.0.0.1 GET / 200 2.6ms
+```
+
 ### API
 
 | Method | Path | Auth | Body | Returns |
@@ -108,6 +119,7 @@ Ops: `add`, `rename`, `status`, `delete`, `check`, plus `skip`
 | `PORT` | `3000` | |
 | `HOST` | `0.0.0.0` | |
 | `DATA_DIR` | `./data` | where user files are stored |
+| `LOG_DIR` | `./logs` | where log files are written |
 | `TRUST_PROXY` | unset | set to `1` behind a reverse proxy so rate limits use `X-Forwarded-For` |
 | `VAPID_SUBJECT` | `mailto:daily-tasks@example.com` | contact URL sent to push services; set it to your own `mailto:` or `https:` URL (Apple rejects `localhost`) |
 | `PUSH_ALLOW_ANY_HOST` | unset | `1` accepts push endpoints on any host (only for testing or self-hosted push services) |
