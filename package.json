@@ -1,0 +1,16 @@
+{
+  "name": "daily-tasks-pwa",
+  "version": "1.0.0",
+  "description": "A progressive web app for tracking tasks and goals you work on every day, synced across devices.",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "icons": "node scripts/make-icons.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
