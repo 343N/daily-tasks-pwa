@@ -416,7 +416,18 @@ const SECURITY_HEADERS = {
     "base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 };
 
+// One line per request: time, client IP, method, path, status, duration.
+// Never logs headers or bodies, so tokens stay out of the log.
+function logRequest(req, res, startedAt) {
+  const ms = Number(process.hrtime.bigint() - startedAt) / 1e6;
+  const ip = clientIp(req).replace(/^::ffff:/, '');
+  const status = res.writableFinished ? res.statusCode : `${res.statusCode} (aborted)`;
+  console.log(`${new Date().toISOString()} ${ip} ${req.method} ${req.url} ${status} ${ms.toFixed(1)}ms`);
+}
+
 const server = http.createServer(async (req, res) => {
+  const startedAt = process.hrtime.bigint();
+  res.on('close', () => logRequest(req, res, startedAt));
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
   try {
     const { pathname } = new URL(req.url, 'http://localhost');
